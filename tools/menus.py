@@ -5,6 +5,7 @@ u"""Меню команд: картинки, пункты, переходы и �
     make menus MNARGS=--plain   # без разметки пунктов
     make menus MNARGS=--hud     # подложка панели, три варианта
     make menus MNARGS=--portraits  # портреты юнитов, по шесть на вид
+    python menus.py --remake      # значки Catch и The Egg для ремейка
 
 ## Восемь меню
 
@@ -64,6 +65,17 @@ u"""Меню команд: картинки, пункты, переходы и �
 доступны не все команды.
 
 Байт `$FF9C73` отвечает пункту 0, `$FF9C7B` — пункту 8.
+
+## Catch, меню 8
+
+Обработчики пунктов — таблица `$009650`. Пункт 0 ведёт камеру за отмеченным,
+пункт 3 обходит по кругу три гнезда противника (`$252F(a5)`), остальные ищут
+юнита `FindUnitNearCursor` `$01F1C2`. Если в видимом окне 12x6 есть
+подходящий, берётся СЛЕДУЮЩИЙ по номеру записи после прошлого найденного
+(`SessionState+$20`, место одно на все пункты); если нет — ближайший к
+(курсор+2, курсор+2) по большей из разниц, при равенстве последний. Яйцо
+подходит под свой вид (`+$C & $1F`), труп — тоже, владелец у него остаётся.
+Меню после прыжка не закрывается, поэтому повторный выбор листает дальше.
 
 ## Чего здесь нет
 
@@ -128,7 +140,7 @@ AVAIL = {
          u"улучшить выбранного")),
     8: (u"SubmenuAvailMark", 0x024BC4,
         (u"выбранный юнит", u"свой вид 4", u"вражеский вид 4",
-         u"безусловно", u"всего своих", u"свой вид 6",
+         u"безусловно", u"всего вражеских", u"свой вид 6",
          u"вражеский вид 6")),
 }
 
@@ -281,6 +293,106 @@ def do_hud():
     return 0
 
 
+# Значки для ремейка: меню (с нуля), пункт, имя файла.
+REMAKE_GUI = os.path.join(os.path.dirname(HERE), "dyna", "src",
+                          "Lifefreedom.Games.Dyna.Desktop", "Content", "gui")
+REMAKE_ICONS = (
+    (0, 7, "the_egg.png"), (0, 8, "catch.png"),
+    (7, 0, "catch/marked.png"), (7, 1, "catch/own_hunter.png"),
+    (7, 2, "catch/enemy_hunter.png"), (7, 3, "catch/enemy_nest.png"),
+    (7, 4, "catch/enemy.png"), (7, 5, "catch/own_egg_eater.png"),
+    (7, 6, "catch/enemy_egg_eater.png"))
+ICON = 24                  # сторона значка в точках
+
+
+def icon(k, i):
+    u"""Пункт i меню k+1: сетка ICON на ICON номеров цвета, None — пусто.
+
+    У меню 2…8 фон — чёрный `$E`. У верхнего меню пункт стоит на серой
+    кладке (`4`, `5`) внутри чёрной рамки; значок обведён чёрным, поэтому
+    кладка снимается заливкой от краёв, а светлое внутри обводки остаётся.
+    """
+    _n, items, tiles = menu(k)
+
+    def at(x, y):
+        b = tiles[((y >> 3) * COLS + (x >> 3)) * 32 + (y & 7) * 4
+                  + ((x & 7) >> 1)]
+        return (b >> 4) if x % 2 == 0 else (b & 15)
+
+    x0, y0 = items[i][8], items[i][9]
+    right = min([r[8] for r in items if r[8] > x0 and abs(r[9] - y0) < 8]
+                + [COLS * 8])
+    below = min([r[9] for r in items if r[9] > y0 + 8] + [ROWS * 8])
+    if k == 0:
+        while at(x0, y0 + 2) not in (4, 5):
+            x0 += 1
+        while at(right - 1, y0 + 2) not in (4, 5):
+            right -= 1
+        while at(x0, y0) not in (4, 5):
+            y0 += 1
+        while at(x0, below - 1) not in (4, 5):
+            below -= 1
+    w, h = right - x0, below - y0
+    px = [[at(x0 + x, y0 + y) for x in range(w)] for y in range(h)]
+    if k == 0:
+        todo = [(x, y) for x in range(w) for y in range(h)
+                if x in (0, w - 1) or y in (0, h - 1)]
+        while todo:
+            x, y = todo.pop()
+            if 0 <= x < w and 0 <= y < h and px[y][x] in (4, 5):
+                px[y][x] = None
+                todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+        # Крайний столбец справа — тень рамки, а не значок.
+        for row in px:
+            if row[w - 1] is not None:
+                row[w - 1] = None
+    else:
+        px = [[None if v == 14 else v for v in row] for row in px]
+
+    full = [(x, y) for y in range(h) for x in range(w)
+            if px[y][x] is not None]
+    xs, ys = [x for x, _ in full], [y for _, y in full]
+    iw, ih = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+    if iw > ICON or ih > ICON:
+        raise ValueError(u"меню %d, пункт %d: значок %dx%d не входит в %d"
+                         % (k + 1, i, iw, ih, ICON))
+    out = [[None] * ICON for _ in range(ICON)]
+    ox, oy = (ICON - iw) // 2 - min(xs), (ICON - ih) // 2 - min(ys)
+    for x, y in full:
+        out[y + oy][x + ox] = px[y][x]
+    return out
+
+
+def do_remake(scale=2):
+    u"""Значки в `Content/gui` ремейка: 24x24 точки, вдвое, с прозрачностью."""
+    import zlib
+    import maptex
+    pal = maptex.array_palette(0)
+    for k, i, name in REMAKE_ICONS:
+        raw = bytearray()
+        for row in icon(k, i):
+            line = bytearray([0])
+            for v in row:
+                rgba = (0, 0, 0, 0) if v is None else tuple(pal[v]) + (255,)
+                line += bytes(rgba) * scale
+            raw += bytes(line) * scale
+
+        def chunk(tag, body):
+            return (struct.pack(">I", len(body)) + tag + body
+                    + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF))
+
+        p = os.path.join(REMAKE_GUI, name.replace("/", os.sep))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n"
+                    + chunk(b"IHDR", struct.pack(">IIBBBBB", ICON * scale,
+                                                 ICON * scale, 8, 6, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+                    + chunk(b"IEND", b""))
+        print(u"меню %d, пункт %d -> %s" % (k + 1, i, name))
+    return 0
+
+
 def portraits(t):
     u"""Шесть номеров кадров-портретов типа t (с единицы)."""
     return struct.unpack_from(">6H", ROM, PORTRAITS + (t - 1) * 12)
@@ -332,6 +444,8 @@ def main():
     args = sys.argv[1:]
     if "--portraits" in args:
         return do_portraits()
+    if "--remake" in args:
+        return do_remake()
     if "--hud" in args:
         return do_hud()
     plain = "--plain" in args
