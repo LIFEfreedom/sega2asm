@@ -137,6 +137,56 @@ def entry_map(t):
     return out
 
 
+def sounds(a, entries=None):
+    u"""Звуки скрипта: [(перед каким шагом, номер или None)].
+
+    Опкод `$FD` `$014524` кладёт в защёлку `PendingSfxId` байт скрипта, `$F8`
+    `$014584` — звук удара `data_115b[+$29]`, здесь это None. Номер шага —
+    того кадра, перед которым опкод исполняется при первом проходе; равный
+    числу кадров — на переходе с последнего кадра в петлю. Опкод, который
+    лежит уже за точкой возврата, звучит и на каждом обороте, поэтому он
+    повторяется с номером конца.
+    """
+    out, seen, start, n = [], {}, a, 0
+    while n < MAX_STEPS and 0 < a < len(rom) - 8:
+        if entries and a != start and a in entries:
+            break
+        if a in seen:
+            # что из уже пройденного исполнится снова, прежде чем дойти до кадра
+            out += [(n, s) for at, i, s in seen_sounds(seen, out, rom)
+                    if i == seen[a] and at >= a]
+            break
+        seen[a] = n
+        b = rom[a]
+        if b < 0xF0:
+            n, a = n + 1, a + 3
+        elif b == 0xFB:
+            n, a = n + 1, a + 7
+        elif b == 0xFE:
+            a += 2 + sb(rom[a + 1])
+        elif b == 0xFF:
+            a += 3 + sb(rom[a + 1])
+        elif b == 0xFC:
+            a = L(a + 1 + ((a + 1) & 1))
+        elif b == 0xFD:
+            out.append((n, rom[a + 1]))
+            a += 2
+        elif b in (0xFA, 0xF9):
+            a += 2
+        elif b == 0xF8:
+            out.append((n, None))
+            a += 1
+        else:
+            break
+    return out
+
+
+def seen_sounds(seen, out, rom_):
+    u"""[(адрес опкода, шаг, звук)] пройденных звуковых опкодов."""
+    return [(at, i, rom_[at + 1] if rom_[at] == 0xFD else None)
+            for at, i in sorted(seen.items()) if rom_[at] in (0xFD, 0xF8)]
+
+
 def steps(a, entries=None):
     u"""[(слово, длительность)], точка возврата, годность и продолжение.
 

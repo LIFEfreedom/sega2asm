@@ -419,13 +419,16 @@ ANIMS = (("idle", 0x0A, 0x0B), ("walking", 0x18, 0x19),
          ("dying_sink", 0x1A, 0x1A), ("dying_flame", 0x01, 0x01),
          ("dying_splash", 0x02, 0x02), ("dying_pop", 0x03, 0x03),
          ("eat", 0x0D, 0x0D), ("carcass", 0x20, 0x20),
-         ("carcass_end", 0x0C, 0x0C))
+         ("carcass_end", 0x0C, 0x0C),
+         ("struck_1", 0x0F, 0x0F), ("struck_2", 0x10, 0x10),
+         ("struck_3", 0x11, 0x11), ("parry", 0x1B, 0x1B))
 # неигровым наборам — свои ячейки набора, без общего банка, плюс поза
 # покоя декораций (EnterIdleFacing)
 OTHER_ANIMS = tuple(a for a in ANIMS if a[1] > 0x03) + (("rest", 0x05, 0x05),)
 
 DESC_OFFSET = 0x01FAEE       # +$2 записи типа: смещение дескриптора
 DESCRIPTORS = 0x01FC5A       # +$0 дескриптора: указатель на блок параметров
+HIT_SOUNDS = 0x01459E        # data_115b: четыре звука удара
 SPLASH_ACTIONS = 0x016894    # UnitDie: при этих действиях смерть — всплеск
 TYPE_BYTES = 0x0203DE        # тип местности -> байт TerrainMap (32 записи)
 SINK_BIT = 0x40              # бит 6 байта: TerrainHasBit6 $021A58 -> UnitDie
@@ -606,6 +609,22 @@ def param_block(t):
     u"""Адрес блока параметров вида для типа t: через дескриптор."""
     off = struct.unpack_from(">H", gfx.rom, DESC_OFFSET + t * 4 + 2)[0]
     return struct.unpack_from(">I", gfx.rom, DESCRIPTORS + off)[0]
+
+
+def struck(t):
+    u"""Что делается с жертвой удара типа t: `ResolveCombat` `$01B1AE`.
+
+    Анимация жертвы — байт дескриптора нападающего `+$4 + степень`, и ещё
+    `+4`, если жертва смотрит на сторону 2, 3, 6 или 7; к нему прибавляется
+    `$0F`. Звук — байт `+$B8 + степень` блока вида нападающего, номер в
+    `data_115b` `$01459E`.
+    """
+    off = struct.unpack_from(">H", gfx.rom, DESC_OFFSET + t * 4 + 2)[0]
+    b = param_block(t)
+    return {"struck": ["struck_%d" % (1 + v) for v in
+                       gfx.rom[DESCRIPTORS + off + 4:DESCRIPTORS + off + 12]],
+            "hit_sounds": [gfx.rom[HIT_SOUNDS + gfx.rom[b + 0xB8 + g]]
+                           for g in range(4)]}
 
 
 def action_set(addr):
@@ -837,6 +856,11 @@ def describe_set(t, playable):
                 info.append(place)
                 continue
             seq, loop, nxt = got
+            cues = [{"at": i, "sound": s} if s is not None else {"at": i, "hit": True}
+                    for i, s in unitanim.sounds(
+                        unitgfx.script_addr(t, num, side), entries)]
+            if cues:
+                place["sounds"] = cues
             words = [w for w, _d in seq]
             rows.append(words)
             place.update({
@@ -957,8 +981,11 @@ def export_remake():
         entry["palettes"] = palettes
         manifest["sets"][name] = entry
         for t in types:
+            # Удар — свойство типа, а не набора: у одного набора бывают типы,
+            # которые бьют по-разному.
             manifest["types"][str(t)] = {"set": name,
-                                         "row": unitgfx.palette_row(t)}
+                                         "row": unitgfx.palette_row(t),
+                                         **struck(t)}
         for p in palettes:
             made += write_set(rep, layout, data99(p),
                               os.path.join(root, name, "palette%d" % p))
