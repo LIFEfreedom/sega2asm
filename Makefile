@@ -78,7 +78,7 @@ export PYTHONIOENCODING := utf-8
 # файлов. Без этого сборка падает на «Source file could not be opened».
 export MSYS_NO_PATHCONV := 1
 
-.PHONY: all analyze codegaps symbols split check codemap findcode aiscripts packmap terrain maps maptex cutscene menus worldmap nameprocs dumptext findtext packedtext unpack missions stages gfx unitgfx unitanim exportanim exportmissions animdict pcm music sfx soundsites render deps vectors xcheck chains whocalls z80dis z80seq z80render z80voice frames sprites levels anim unlz coverage tileprobe build verify rebuild tools clean cleantools distclean help
+.PHONY: all analyze codegaps symbols split check codemap findcode aiscripts packmap terrain maps maptex cutscene menus worldmap nameprocs dumptext findtext packedtext unpack missions stages gfx unitgfx unitanim exportanim dynatrace exportmissions animdict pcm music sfx soundsites render deps vectors xcheck chains whocalls z80dis z80seq z80render z80voice frames sprites levels anim unlz coverage tileprobe build verify rebuild tools clean cleantools distclean help
 
 # По умолчанию — то, что работает без ассемблера
 all: split check
@@ -394,6 +394,13 @@ sfx: $(MAIN_ASM)
 SOUNDARGS ?=
 soundsites: $(MAIN_ASM)
 	@$(PYTHON) $(TOOLS_DIR)/soundsites.py $(SOUNDARGS)
+
+# Игра на ядре 68000 (unicorn): звук погод и сцен по кадрам (dyna #235),
+# docs/game-sound-trace.md. TRACEARGS=--check — прогнать и сверить,
+# --list — сценарии, имена сценариев — только они, на экран
+TRACEARGS ?= --doc
+dynatrace:
+	@$(PYTHON) $(TOOLS_DIR)/dynatrace.py $(TRACEARGS)
 
 # Чужие ядра для render: clownz80 и Nuked-OPN2, в репозиторий не входят
 deps:
