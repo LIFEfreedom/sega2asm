@@ -26,10 +26,13 @@ u"""Покадровые сценарии этапов как данные ре�
 `MusicId` на m + 1; при активном наведении (`GuideSavedMusic` не ноль) —
 только запоминает m + 1 и повторяет текущий трек.
 
-Не выгружается (у каждого своя задача ремейка): лава `TickLavaEruption`
-(#142), яд `StagePoisonTick` (#188), пожары под юнитами этапов 12, 17 и
-223, марш ﾒｶﾞｻﾞｳﾙｽ (#209), подсказки уроков (#68), прыжок часов
-этапа 38, а также палитры, тряска, камера и текст. `StageSoundLoopTick`
+Извержение `TickLavaEruption` (dyna #142), яд `StagePoisonTick` (dyna
+#188), пожары под юнитами этапов 12, 17 и 223 и прыжок часов этапа 38
+выгружаются операциями `lava_down`, `lava_wide`, `eruption`, `poison`,
+`stun_all`, `drain_all`, `burn_unit`, `set_clock`.
+
+Не выгружается (у каждого своя задача ремейка): марш ﾒｶﾞｻﾞｳﾙｽ (#209),
+подсказки уроков (#68), а также палитры, камера и текст. `StageSoundLoopTick`
 `$02F7BC` звука сам не заводит: по таймеру он зовёт `RefreshScreenKeepFlags`,
 то есть анимацию `EventAnimBig` со своими звуками (перепись —
 `tools/soundsites.py`).
@@ -64,17 +67,15 @@ COSMETIC = {0x00DAB0, 0x00DAA0, 0x016192, 0x00E10C, 0x00E036,
             0x00E0CC, 0x0218BE, 0x0158A0, 0x00E328, 0x00E356, 0x00D572}
 
 # тела, которые ремейк не исполняет, и где они будут сделаны
-LATER = {0x02F55E: u"извержение лавы (#142)",
-         0x02F6EE: u"яд (#188)",
-         0x02F7BC: None,                          # EventAnimBig по таймеру
-         0x02FA6E: u"пожар под юнитом (отдельная задача)",
+LATER = {0x02F7BC: None,                          # EventAnimBig по таймеру
          0x01F570: u"марш ﾒｶﾞｻﾞｳﾙｽ (#209)",
          0x02F12C: u"шаг ﾒｶﾞｻﾞｳﾙｽ по воротам (#209)",
          0x02EB8C: None}                          # подсказка урока (#68)
 GOAL_BODIES = {0x02EAF6, 0x02EB50, 0x02EB16}      # цели, их пишет exportmissions
 
-# этапы с пожаром прямо в сценарии, без общего тела
+# этапы с пожаром прямо в сценарии, без общего тела: разбираются вручную
 FIRE_STAGES = {12, 17, 223}
+OPPONENT_PHASE = 0xFFE0B3         # фаза плана ИИ, SessionState+$2D
 
 
 def u16(a):
@@ -142,6 +143,31 @@ def stop_fishing():
     return op("stop_fishing")
 
 
+def eruption():
+    u"""`TickLavaEruption` `$02F55E` (dyna #142): на старте картинка, счётчик и
+    `LavaFlowDown` — жерла (тип 20) льют лаву на три клетки под собой; раз в
+    период `LavaFlowWide` — лава (тип 11) идёт на клетку ниже и, с броском
+    меньше `$20`, на две по бокам от той."""
+    assert u32(0x02F59C) == 0x00DAF6 and u32(0x02F5A8) == 0x02130A
+    assert u32(0x02F57A) == 0x0213D2
+    for at in (0x02130A, 0x0213D2):
+        assert imm(at + 10, 0x343C, 2) == 0x0B      # чем красит
+        assert imm(at + 14, 0x283C, 4) == 0x07E7FFFF
+    assert [a for a in range(0x02147A, 0x0214C8, 2)
+            if u32(a) == 0x0C000020] == [0x021484, 0x0214B4]
+    return ([op("eruption"), op("lava_down")], [op("lava_wide")], True)
+
+
+def poison():
+    u"""`StagePoisonTick` `$02F6EE` (dyna #188): на старте флаг отравленной
+    земли, картинка и `DisasterStunUnit` по всем юнитам обоих игроков, потом
+    раз в период `HpDamageOne` по ним же."""
+    assert u32(0x02F70A) == 0x01F91E and u32(0x02F73E) == 0x01C6B8
+    assert u16(0x02F72A) == 0x50F9 and u32(0x02F72C) == 0xFFE0C5
+    assert u32(0x02F732) == 0x00D6F6
+    return ([op("poison"), op("stun_all")], [op("drain_all")], True)
+
+
 def body_templates():
     u"""Общее тело -> (start, fire, rearm). Числа читаются из самих тел."""
     wide = [neighbours(0x020EE4, 0x020EEA, True), stop_fishing()]
@@ -168,6 +194,8 @@ def body_templates():
         0x02F6A2: ([masked("convert_all", 0x02F6D2, 0x02F6D8)], [], False),
         0x02F76E: ([neighbours(0x02F788, 0x02F78E, False)],
                    [neighbours(0x02F788, 0x02F78E, False)], True),
+        0x02F55E: eruption(),
+        0x02F6EE: poison(),
     }
 
 
@@ -259,8 +287,16 @@ def placement_at(ins, i):
     raise AssertionError(u"LoadPlacement без lea по $%06X" % ins[i].a)
 
 
+def phase_blocks(ins):
+    u"""[(фаза, начало, конец)] — блоки «фаза ИИ == N»: `cmpi.b #N,$FFE0B3;
+    bne конец` (этап 14)."""
+    return [(u16(a.a + 2), b.a + b.size, b.arg) for a, b in zip(ins, ins[1:])
+            if a.op == 0x0C39 and u32(a.a + 4) == OPPONENT_PHASE
+            and b.op == 0x6600]
+
+
 def timer(after, period, start, fire, rearm=True, arm=None, above=None,
-          below=None):
+          below=None, phase=None):
     d = collections.OrderedDict([("after", after), ("period", period),
                                  ("arm", period if arm is None else arm)])
     if not rearm:
@@ -269,15 +305,22 @@ def timer(after, period, start, fire, rearm=True, arm=None, above=None,
         d["above"] = above
     if below is not None:
         d["below"] = below
+    if phase is not None:
+        d["opponent_phase"] = phase
     d["start"] = start
     d["fire"] = fire
     return d
 
 
-def tick_event(tick, ops, every=0, when=None, once=False):
+def tick_event(tick, ops, every=0, when=None, once=False, above=None,
+               below=None):
     d = collections.OrderedDict()
     if every:
         d["every"] = every
+        if above is not None:
+            d["above"] = above
+        if below is not None:
+            d["below"] = below
     else:
         d["tick"] = tick
     if when:
@@ -355,6 +398,60 @@ def special_33(place, base):
                                           once=True)]
 
 
+def burn(spared=()):
+    u"""`FindUnitFromRandomStart` с фильтром «живой игрока 1, не гнездо» и
+    `PaintCellFire`: клетка под случайным из них загорается."""
+    d = op("burn_unit")
+    if spared:
+        d["except"] = list(spared)
+    return d
+
+
+def special_fire(st):
+    u"""Этапы 12, 17 и 223: каждый шестнадцатый тик в своём окне загорается
+    клетка под случайным юнитом игрока 1 (`ScrollToClampedCell` `$02FAC2` ведёт
+    туда камеру, ставит метку и зовёт `PaintCellFire`). У этапа 17 так идут
+    первые 300 тиков, кроме видов 1 и 4 (`FilterIdleSpecies014`), а дальше то же
+    делает общее тело `StageBurnRandomUnitCell` `$02FA6E` — сразу и раз в 90
+    тиков; не найдя никого, оно пробует на следующем тике."""
+    def every16(at, filt):
+        assert u32(at) == 0x0207000F or u32(at) == 0x0200000F, hex(at)
+        assert u32(filt) == 0x01E4C6 or u16(filt - 2) == 0x4DFA, hex(filt)
+
+    assert u32(0x02FB00) == 0x020ECA                 # PaintCellFire
+    if st == 12:
+        every16(0x02D4A2, 0x02D4AC)
+        return [], [tick_event(0, [burn()], every=16,
+                               above=imm(0x02D498, 0x0C87, 4))]
+    if st == 223:
+        every16(0x02E8D6, 0x02E8E0)
+        return [], [tick_event(0, [burn()], every=16,
+                               above=imm(0x02E8CC, 0x0C87, 4))]
+    every16(0x02D5C8, 0x02D5D2)
+    assert u16(0x02D5D2) + 0x02D5D2 == 0x02D622      # FilterIdleSpecies014
+    spared = [s for s in mask_types(u16(0x02D626) & 0xFF) if s]
+    assert u16(0x02D626) & 0xFF00 == 0x7200 and spared == [1, 4]
+    first = tick_event(0, [burn(spared)], every=16,
+                       below=imm(0x02D5BE, 0x0C80, 4) + 1)
+    assert u32(0x02D618) == 0x01E4C6 and 0x02D61E + s16(0x02D61E) == 0x02FA6E
+    body = timer(imm(0x02D612, 0x3E3C, 2), imm(0x02D60E, 0x3C3C, 2),
+                 [burn()], [burn()])
+    return [body], [first]
+
+
+def special_38():
+    u"""Этап 38: пока тик ≤ 12600 и стегозавров игрока 2 (`$FFE096` — перепись
+    вида 1, с яйцами) не больше двух, `GameTick` ставится в 12600
+    (`$02D794…$02D7B4`), и всё, что ждёт этого тика, случается сразу."""
+    assert imm(0x02D794, 0x0CB9, 4) == 12600 and u32(0x02D79A) == GAME_TICK
+    assert u16(0x02D7A2) == 0x0C39 and u32(0x02D7A6) == 0xFFE096
+    assert imm(0x02D7AE, 0x23FC, 4) == 12600 and u32(0x02D7B4) == GAME_TICK
+    when = collections.OrderedDict([("team_id", 2), ("unit_type", 0),
+                                    ("at_most", u16(0x02D7A4))])
+    return tick_event(0, [op("set_clock", to=12600)], every=1, below=12600,
+                      when=when)
+
+
 def special_117_extra(ins):
     u"""Этап 117, тик 12600: `ConvertTerrainInner` 19 -> 8."""
     conv = masked("convert_inner", 0x02E4AE, 0x02E4B4)
@@ -373,8 +470,8 @@ def music_block(a):
     return tick_event(tick, [op("music", music=m)])
 
 
-# Этап 17 — пожар под юнитом, его сценарий не разбирается (FIRE_STAGES),
-# но за пожаром `StageMusic43AtTick1068` меняет музыку. Этап 132 не
+# Этап 17 — пожар под юнитом, его сценарий разобран вручную (FIRE_STAGES),
+# а за пожаром `StageMusic43AtTick1068` меняет музыку. Этап 132 не
 # разбирается, потому что его не берёт ни одна миссия; смену музыки
 # выгружаем и ему, чтобы выгрузка сходилась с переписью мест звука.
 MUSIC_EXTRA = {17: [0x02D5EC], 132: [0x02E72C]}
@@ -386,9 +483,8 @@ def stage_events(st, place):
     `place(адрес)` переводит расстановку в операцию `place` — её пишет
     exportmissions, потому что юниты выгружаются по его правилам."""
     if st in FIRE_STAGES:
-        # весь сценарий — пожар под случайным стоящим юнитом игрока 1
-        return [], [music_block(a) for a in MUSIC_EXTRA.get(st, [])], \
-            [LATER[0x02FA6E]]
+        timers, ticks = special_fire(st)
+        return timers, ticks + [music_block(a) for a in MUSIC_EXTRA.get(st, [])], []
     if 51 <= st <= 58:
         # уроки: подсказки на экране (#68) и цель урока 1 — её пишет
         # exportmissions
@@ -404,6 +500,7 @@ def stage_events(st, place):
     bodies = body_templates()
     timers, ticks = [], []
     blocks = tick_blocks(ins)
+    phases = phase_blocks(ins)
     handled = set()
     for i, x in enumerate(ins):
         t = call_target(x)
@@ -418,7 +515,9 @@ def stage_events(st, place):
                     d7 = ins[j].arg
             assert d6 is not None and d7 is not None, (st, hex(x.a))
             start, fire, rearm = bodies[t]
-            timers.append(timer(d7, d6, start, fire, rearm))
+            phase = [b[0] for b in phases if b[1] <= x.a < b[2]]
+            timers.append(timer(d7, d6, start, fire, rearm,
+                                phase=phase[0] if phase else None))
             handled.add(x.a)
         elif t == PLAY_SOUND:
             # `move.b #m,d0` прямо перед вызовом, вызов — в блоке «на тике»
@@ -458,8 +557,8 @@ def stage_events(st, place):
         blk = [b for b in blocks if b[0] == 12600]
         assert len(blk) == 1
         ticks.insert(0, tick_event(12600, [special_117_extra(ins)]))
-    if st == 38:
-        later.append(u"прыжок часов на тик 12600")
+    elif st == 38:
+        ticks.insert(0, special_38())
     return timers, ticks, later
 
 

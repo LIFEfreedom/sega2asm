@@ -625,8 +625,13 @@ def events_summary(ev):
             k = o["pass"]
             if k == "place":
                 out.append(u"подкрепление %d" % len(o["units"]))
-            elif k in ("stop_fishing", "reset_timer"):
+            elif k in ("stop_fishing", "reset_timer", "eruption", "lava_down",
+                       "lava_wide", "poison", "stun_all", "drain_all"):
                 out.append(k)
+            elif k == "burn_unit":
+                out.append(u"пожар под юнитом игрока 1")
+            elif k == "set_clock":
+                out.append(u"часы на тик %d" % o["to"])
             elif k == "paint_cells":
                 out.append(u"%d клеток -> %d" % (len(o["cells"]), o["to"]))
             elif k == "music":
