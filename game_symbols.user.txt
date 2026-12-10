@@ -3643,41 +3643,43 @@ FlashPalettes                  = $03AC6C   ; мигание: два набора
                              ; два кадра
 SceneBlendCramRows3             = $03ACC4   ; три шага смешения рядов $FF432A и $FF434A
 SceneUploadCramMirror           = $03ACF8   ; четыре ряда CramMirror наружу
-TitleClearWorkArea              = $03E3FC   ; обнулить область $FFE28A…$FFE40C
-TitleUnpack040674               = $03E95A   ; распаковка $040674 в GameState
-TitleSetBitInWord               = $03EA2A   ; взвести бит d3 в слове $FFE404
-TitleStepByByteE289             = $03EA66   ; байт $FFE289 ведёт шаг
-TitleBranchByByteE288           = $03EAAC   ; байт $FFE288: 0…2 — одна ветка, больше — другая
-TitleStartSequence              = $03EC4E   ; $FFE3F2 = 1 и разметка таблицы с $FFE34A
-TitleUnpack040C10               = $03ED92   ; распаковка $040C10
-TitleStepByWordE3F4             = $03EE5E   ; слово $FFE3F4 меньше $0A ведёт шаг
-TitleDrawRowD0                  = $03EF0C   ; строка d0 заставки
-TitleDrawColumnD0               = $03EFE8   ; столбец d0 заставки
+; $03E3FC…$040E8F — информационный экран (情報画面): карта местности, существ и яиц.
+; docs/game-ui.md, «Информационный экран».
+InfoClearWorkArea               = $03E3FC   ; обнулить область $FFE28A…$FFE40C
+InfoUnpack040674                = $03E95A   ; картинки 16 классов местности, 4×4 точки, из $040674 в GameState
+InfoSetBitInWord                = $03EA2A   ; взвести бит класса d3 в $FFE404: класс есть на карте, строка легенды нужна
+InfoStepByByteE289              = $03EA66   ; байт $FFE289 ведёт шаг
+InfoBranchByByteE288            = $03EAAC   ; байт $FFE288: 0…2 — одна ветка, больше — другая
+InfoStartSequence               = $03EC4E   ; $FFE3F2 = 1 и разметка таблицы с $FFE34A
+InfoUnpack040C10                = $03ED92   ; распаковка $040C10
+InfoStepByWordE3F4              = $03EE5E   ; слово $FFE3F4 меньше $0A ведёт шаг
+InfoDrawRowD0                   = $03EF0C   ; строка d0 экрана
+InfoDrawColumnD0                = $03EFE8   ; столбец d0 экрана
 DrawUnitIcon2x2                = $03F0E4   ; значок юнита 2x2: экранный адрес считается из его клетки
                              ; (+$2/+$3) плюс $72A0, четыре слова берутся из GameState по
                              ; номеру d5
-TitleComputePos                 = $03F142   ; экранная точка из d1 и d0
-TitleUploadCram0                = $03F17E   ; CramMirror в ряд 0 трапом $FF20
-TitleBranchByByteE288b          = $03F1D8   ; то же ветвление по $FFE288, но с MainStatePtr
-TitleDrawItemA                  = $03F336   ; элемент заставки, d0 = 0 идёт своей веткой
-TitleDrawItemB                  = $03F386   ; близнец TitleDrawItemA
-TitleDrawByE288E289             = $03F3D6   ; вывод по паре байт $FFE288 и $FFE289
-TitleHandleInput                = $03F49E   ; разбор ввода на заставке
-TitleFindCodeByte               = $03F700   ; искать байт d1 среди 11 значений таблицы $040E3A
-TitleDrawTextByState            = $03F726   ; байт $FFE288 не больше 2 — строки из $040D60
-TitleDrawFrameC130              = $03F932   ; рамка от имени $C130
+InfoComputePos                  = $03F142   ; экранная точка из d1 и d0
+InfoUploadCram0                 = $03F17E   ; CramMirror в ряд 0 трапом $FF20
+InfoBranchByByteE288b           = $03F1D8   ; то же ветвление по $FFE288, но с MainStatePtr
+InfoDrawItemA                   = $03F336   ; элемент экрана, d0 = 0 идёт своей веткой
+InfoDrawItemB                   = $03F386   ; близнец InfoDrawItemA
+InfoDrawByE288E289              = $03F3D6   ; вывод по паре байт $FFE288 и $FFE289
+InfoHandleInput                 = $03F49E   ; разбор ввода: вид, сторона, порода
+InfoFindCodeByte                = $03F700   ; искать байт d1 среди 11 значений таблицы $040E3A
+InfoDrawTextByState             = $03F726   ; байт $FFE288 не больше 2 — строки из $040D60
+InfoDrawFrameC130               = $03F932   ; рамка от имени $C130
 Draw2x2Tiles                   = $03FC98   ; по байту из списка (a0) рисует блок 2x2 тайла подряд, база
                              ; $058C для первой строки и $05AC для второй; конец списка —
                              ; отрицательный байт
-TitleDrawFrameE130              = $03FCFA   ; то же от $E130, бит 0 d2 выбирает вариант
-TitleDrawByStateE288            = $03FD80   ; вывод по состоянию $FFE288
-TitleClearVram72A0              = $03FE62   ; обнулить $C80 длинных слов VRAM с $72A0
+InfoDrawFrameE130               = $03FCFA   ; то же от $E130, бит 0 d2 выбирает вариант
+InfoDrawByStateE288             = $03FD80   ; вывод по состоянию $FFE288
+InfoClearVram72A0               = $03FE62   ; обнулить $C80 длинных слов VRAM с $72A0
 DrawPortrait20x20              = $03FE86   ; блок 20x20 подряд идущих тайлов с $0395 в таблицу имён с
                              ; $4104. Бит приоритета $2000 добавляется, если байт $FFE288
                              ; не меньше 2 и не равен 5
-TitleSetupList3F6               = $03FEE4   ; разметить список с $FFE3F6, первый байт $0E
-TitleWalkTable040CC8            = $03FFD8   ; обход таблицы $040CC8
-TitleDrawByStateE288b           = $040016   ; ещё один вывод по состоянию $FFE288 (не больше 2)
+InfoSetupList3F6                = $03FEE4   ; разметить список с $FFE3F6, первый байт $0E
+InfoWalkTable040CC8             = $03FFD8   ; обход таблицы $040CC8
+InfoDrawByStateE288b            = $040016   ; ещё один вывод по состоянию $FFE288 (не больше 2)
 DrawBoxFrame                   = $040076   ; рамка в таблице имён: угол +$8, горизонталь +$8 плюс два,
                              ; правый угол — тот же тайл с битом отражения $0800, нижняя
                              ; строка — с битом $1000. Ширина +$C, высота +$A, адрес +$E
