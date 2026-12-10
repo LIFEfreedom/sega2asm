@@ -31,8 +31,15 @@ u"""Покадровые сценарии этапов как данные ре�
 выгружаются операциями `lava_down`, `lava_wide`, `eruption`, `poison`,
 `stun_all`, `drain_all`, `burn_unit`, `set_clock`.
 
+Смена палитры местности — `LoadStagePalette` `$00DAB0` с номером в `d0` и
+`LoadStagePalette10` `$00DAA0` (этапы 6, 28, 31, 38, 131) — операция
+`palette`, превращение стегозавров игрока 2 на этапе 38 (`st $FFE0D5`,
+dyna #193) — операция `morph`. Палитры 2 и 1 этапа 12 (`$02D4FE`,
+`$02D51C`) не выгружаются: они ждут, пока `StageEventTimer` дойдёт до
+нуля, а на этом этапе его никто не взводит.
+
 Не выгружается (у каждого своя задача ремейка): марш ﾒｶﾞｻﾞｳﾙｽ (#209),
-подсказки уроков (#68), а также палитры, камера и текст. `StageSoundLoopTick`
+подсказки уроков (#68), а также камера и текст. `StageSoundLoopTick`
 `$02F7BC` звука сам не заводит: по таймеру он зовёт `RefreshScreenKeepFlags`,
 то есть анимацию `EventAnimBig` со своими звуками (перепись —
 `tools/soundsites.py`).
@@ -61,9 +68,10 @@ PASS_OF = {SPREAD_RANDOM: "spread_random", CONVERT_INNER: "convert_inner",
            REPAINT_LAST: "repaint_last", SPREAD_NEIGHBOURS: "spread_neighbours"}
 
 PLAY_SOUND = 0x00DFEE             # смена музыки, номер table_music в d0
+LOAD_PALETTE, LOAD_PALETTE_10 = 0x00DAB0, 0x00DAA0
 
-# оформление: палитра, камера, тряска, перерисовка
-COSMETIC = {0x00DAB0, 0x00DAA0, 0x016192, 0x00E10C, 0x00E036,
+# оформление: камера, тряска, перерисовка
+COSMETIC = {0x016192, 0x00E10C, 0x00E036,
             0x00E0CC, 0x0218BE, 0x0158A0, 0x00E328, 0x00E356, 0x00D572}
 
 # тела, которые ремейк не исполняет, и где они будут сделаны
@@ -356,6 +364,8 @@ def special_6(place):
     cells = [[x, y] for x, y, _d, _t, _p in mt.placement(data, lo=0)]
     ops.append(op("paint_cells", cells=cells, to=imm(0x02DB78, D5_W, 2)))
     ops.append(place(data))
+    assert u16(0x02DB90) == 0x7000 and u32(0x02DB94) == LOAD_PALETTE
+    ops.append(op("palette", to=0))
     return [timer(9000, 0xFF, ops, [])], []
 
 
@@ -367,7 +377,8 @@ def special_31(place):
     код второй фазы и там же уменьшает его на один: первое срабатывание —
     на тике 930. Ровно на тике 8000 счётчик сбрасывается. После: порог
     8100 — `ConvertTerrainAll` 19 -> 30, затем раз в 1800 тиков
-    `SpreadTypeMapWide` края (тип 30)."""
+    `SpreadTypeMapWide` края (тип 30). Вместе с переходом приходит палитра 2,
+    а на тике 9900 — снова 0 (`$02DC1E…$02DC36`)."""
     assert imm(0x02DC62, 0x0CB9, 4) == 8000
     d6a, d7a = imm(0x02DC7E, 0x3C3C, 2), imm(0x02DC82, 0x3E3C, 2)
     rep = exact("repaint_last", 0x02DC9C, 0x02DCA0)
@@ -377,9 +388,13 @@ def special_31(place):
     assert u32(0x02DCFC) == SPREAD_NEIGHBOURS
     conv = masked("convert_all", 0x02DD28, 0x02DD2E)
     assert u32(0x02DD34) == CONVERT_ALL
+    assert u32(0x02DD20) == LOAD_PALETTE and u32(0x02DC38) == LOAD_PALETTE
+    dark = op("palette", to=imm(0x02DD1A, 0x303C, 2))
+    light = op("palette", to=imm(0x02DC32, 0x303C, 2))
     timers = [timer(d7a, d6a, [], [rep, rep], arm=d6a - 1, below=8000),
-              timer(d7b, d6b, [conv], [wide], above=8000)]
-    return timers, [tick_event(8000, [op("reset_timer")])]
+              timer(d7b, d6b, [dark, conv], [wide], above=8000)]
+    return timers, [tick_event(8000, [op("reset_timer")]),
+                    tick_event(imm(0x02DC24, 0x0C87, 4), [light])]
 
 
 def special_33(place, base):
@@ -448,8 +463,16 @@ def special_38():
     assert imm(0x02D7AE, 0x23FC, 4) == 12600 and u32(0x02D7B4) == GAME_TICK
     when = collections.OrderedDict([("team_id", 2), ("unit_type", 0),
                                     ("at_most", u16(0x02D7A4))])
-    return tick_event(0, [op("set_clock", to=12600)], every=1, below=12600,
-                      when=when)
+    # На тике 12600 же (`$02D7D6…$02D7FE`) — палитра 8 и `st $FFE0D5`: с него
+    # каждый стегозавр игрока 2, решая, что делать, становится тираннозавром
+    # (`RuleMorphPlayer2` `$017832`).
+    assert u32(0x02D7DC) == 0xFFE0D5 and imm(0x02D7EA, 0x0C80, 4) == 12600
+    assert u16(0x02D7F4) == 0x50F9 and u32(0x02D7F6) == 0xFFE0D5
+    assert u32(0x02D800) == LOAD_PALETTE
+    return [tick_event(0, [op("set_clock", to=12600)], every=1, below=12600,
+                       when=when),
+            tick_event(12600, [op("morph"),
+                               op("palette", to=imm(0x02D7FA, 0x303C, 2))])]
 
 
 def special_117_extra(ins):
@@ -526,6 +549,15 @@ def stage_events(st, place):
             assert len(blk) == 1, (st, hex(x.a))
             ticks.append(tick_event(blk[0][0], [op("music", music=ins[i - 1].arg & 0xFF)]))
             handled.add(x.a)
+        elif t in (LOAD_PALETTE, LOAD_PALETTE_10):
+            if st in (6, 31, 38):
+                continue
+            blk = [b for b in blocks if b[1] <= x.a < b[2]]
+            assert len(blk) == 1, (st, hex(x.a))
+            assert t == LOAD_PALETTE_10 or ins[i - 1].op == 0x303C, (st, hex(x.a))
+            no = 10 if t == LOAD_PALETTE_10 else ins[i - 1].arg
+            ticks.append(tick_event(blk[0][0], [op("palette", to=no)]))
+            handled.add(x.a)
         elif t == LOAD_PLACEMENT:
             blk = [b for b in blocks if b[1] <= x.a < b[2]]
             if st == 6:
@@ -558,7 +590,7 @@ def stage_events(st, place):
         assert len(blk) == 1
         ticks.insert(0, tick_event(12600, [special_117_extra(ins)]))
     elif st == 38:
-        ticks.insert(0, special_38())
+        ticks[:0] = special_38()
     return timers, ticks, later
 
 

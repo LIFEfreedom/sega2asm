@@ -1593,10 +1593,17 @@ def _atlas(images, cols, size):
 
 
 def record_palettes():
-    u"""{запись графики: палитры +$4C её миссий и нулевая}."""
+    u"""{запись графики: палитры +$4C её миссий, нулевая и те, на которые
+    сценарий этапа меняет палитру по ходу (`LoadStagePalette`)}."""
+    import stageevents as se
+
     out = collections.defaultdict(lambda: {0})
     for _c, _m, r in missions():
         out[r[0x2A]].add(r[0x4C])
+        timers, ticks, _later = se.stage_events(r[3], lambda a: {"pass": "place"})
+        ops = [o for t in timers for k in ("start", "fire") for o in t.get(k, [])]
+        ops += [o for t in ticks for o in t["ops"]]
+        out[r[0x2A]].update(o["to"] for o in ops if o["pass"] == "palette")
     return out
 
 
