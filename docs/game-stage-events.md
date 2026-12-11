@@ -193,8 +193,9 @@
 - операции: `spread_random`, `convert_inner`, `convert_all`, `seed_one`,
   `repaint_last`, `spread_neighbours`, `paint_cells`, `place`,
   `stop_fishing`, `reset_timer`, `music`, `lava_down`, `lava_wide`,
-  `eruption`, `poison`, `stun_all`, `drain_all`, `burn_unit`,
-  `set_clock`, `palette`, `morph`. Числа читаются из самих тел с проверкой кода инструкции;
+  `poison`, `stun_all`, `drain_all`, `burn_unit`, `set_clock`, `scene`,
+  `palette`, `morph`, `walk_off`, `reshape`. Числа читаются из самих тел с
+  проверкой кода инструкции;
 - `opponent_phase` у таймера (этап 14), окна `above`/`below` и условие
   `at_most` у событий.
 - смена музыки (dyna #231) — `jsr PlaySound` `$00DFEE` с `move.b #m,d0`
@@ -204,17 +205,51 @@
   `MUSIC_EXTRA`), этап 132 не берёт ни одна.
 
 Не выгружается, у каждого своя задача ремейка: марш ﾒｶﾞｻﾞｳﾙｽ (этапы 20
-и 37, #209), подсказки уроков (51…58, #68), камера и текст.
-`StageSoundLoopTick` `$02F7BC` звука сам
-не заводит: раз за миссию он зовёт `RefreshScreenKeepFlags` — сцену
-`EventAnimBig` со своими звуками (перепись —
-[game-sound-events.md](game-sound-events.md)). Список по миссиям — в `report.md` выгрузки.
+и 37, #209), подсказки уроков (51…58, #68), камера и текст. Список по
+миссиям — в `report.md` выгрузки.
+
+**Сцены** (dyna #238). Почти каждое тело, прежде чем менять карту,
+показывает сцену во весь экран; мир на ней стоит. Кадры снял
+`tools/dynatrace.py` ([game-sound-trace.md](game-sound-trace.md)), картинки и
+их смену — `tools/stagefx.py` (`export/stagefx/`).
+
+| сцена | процедура | тела | что на экране | звук | палитра насовсем |
+|---|---|---|---|---|---|
+| `spread` | `RunEventAnimation60` `$00D8F4` | `StageSpreadWideTick`, `StageSpreadType8Tick` | плитки местности бегут вдвое быстрее, 61 кадр | `$AA` каждые 8 кадров | — |
+| `ripple` | `PlayWaveTransition` `$00D946` | `StageSpreadRandomTypeTick`, `StageSpreadRandom89Tick` | строки качаются по синусу, 159 кадров | — | 7 |
+| `snow` | `ShowSpreadEventIcon` `$00D4A2` | `StageSpreadTerrainTick` | снегопад, четыре картинки по 10 кадров | — | — |
+| `blizzard` | `RunAnimatedBackdrop` `$00D5B4` | четыре тела заморозки и оттепели, `$02F5B2…$02F6A2` | пурга, три картинки | `$9A` | 5 |
+| `rain` | `WipePlayfieldRows` `$00E1EE` | `StageConvertWaveTick` | ливень, четыре картинки, 425 кадров | `$9D` | на старте таймера темнее на ступень, `DarkenPalette` |
+| `shudder` | `StartScreenShudder` `$00E036` | `StageShudderTick`, этапы 33 и 117 | дрожь на пиксель вбок | `$99` каждые 12 кадров | — |
+| `shake` | `ShakeScreen` `$00E10C` | `StageQuakeSpreadTick`, этапы 6, 17, 31 | тряска от 16 пикселей до нуля | `$9C` | — |
+| `eruption` | `EruptionFlashAndShake` `$00DAF6` | `TickLavaEruption` | тряска ±2, потом сильнее; на последнем ударе земля краснеет | `$96`, `$97`, `$9C` | — |
+| `poison` | `ShowPoisonEventIcon` `$00D6F6` | `StagePoisonTick` | туман, строки по 16 пикселей плывут по синусу | — | 9 |
+| `meteor` | `RefreshScreenKeepFlags` `$00DC1C` | `StageSoundLoopTick` | падает огромный метеорит | `$9B`, `$9C` и крики юнитов | 8 |
+
+`ShowSpreadEventIcon` и `ShowPoisonEventIcon` — не значки, хотя так названы:
+блок 4×4 плитки замощает всю плоскость.
+
+**Огромный метеорит** (dyna #241) — `StageSoundLoopTick` `$02F7BC`, этапы 13,
+19, 32, 119 и 130. Раньше здесь было сказано, что он только заводит сцену со
+звуком. На деле `EventAnimBig` `$0514F2` по ходу сцены меняет мир:
+
+- прицел — клетка (17, 17), окно 6×6;
+- на 7-м кадре — `WalkUnitsOffInArea` `$02422E`: юниты окна бросают своё дело;
+- на 213-м, под белым экраном, — `StageTickByChapter` `$02F802`: типы 0…9
+  расходятся в 18, 17 и 12 (пожар), тип 10 — в 10 шесть раз, каждый проход
+  по 25 из 256 на клетку; затем 27 → 29, `QuakeReshapeArea` `$024242`, 24 → 25
+  и ещё раз `QuakeReshapeArea`. У записей графики 6…8 последняя пара — 25 → 26.
 
 **Палитра местности.** `LoadStagePalette` `$00DAB0` плавно, за восемь
 шагов, переводит ряд 3 CRAM к палитре `d0` записи этапа (`$FF02E6 + d0×32`).
 Её зовут шесть этапов: 6 (палитра 0, вместе с зарастанием края), 28 и 131
 (10 и 8 на тике 7200), 31 (2 на переходе ко второй фазе и 0 на тике 9900),
-38 (8 на тике 12600), 132 (не берёт ни одна миссия). У этапа 12 есть ещё
+38 (8 на тике 12600), 132 (не берёт ни одна миссия). Но насовсем ряд 3 меняют и
+другие процедуры: четыре сцены из таблицы, `FadePaletteSlow` `$00D572` (7, при
+смене музыки на снежных этапах), `FadePaletteRow3` `$00DE46` (2, этап 17),
+`SetupFadeToPalette60` (3 за 3072 кадра, этап 6) и `DarkenPalette` `$00E198`,
+который вычитает два из каждой составляющей. Всего земля перекрашивается в 37
+миссиях. У этапа 12 есть ещё
 палитры 2 и 1 (`$02D4FE`, `$02D51C`) по числу ﾃｨﾗﾉ и ｱﾛ игрока 2, но они
 срабатывают, только когда `StageEventTimer` дойдёт до нуля, а его на этом
 этапе никто не взводит: код мёртвый.

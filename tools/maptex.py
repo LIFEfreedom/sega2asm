@@ -502,8 +502,12 @@ def cram(v):
 
 
 def rec_palette(rec, n):
+    u"""Палитра `n` записи; с 16-й — палитра `n - 16`, темнее на два в каждой
+    составляющей (`DarkenPalette` `$00E198`)."""
+    dark, n = n >= 16, n % 16
     o = n * 32
-    return [cram((rec[o + 2 * j] << 8) | rec[o + 2 * j + 1]) for j in range(16)]
+    out = [cram((rec[o + 2 * j] << 8) | rec[o + 2 * j + 1]) for j in range(16)]
+    return [tuple(max(0, c - 72) for c in p) for p in out] if dark else out
 
 
 def array_palette(n):
@@ -1594,13 +1598,13 @@ def _atlas(images, cols, size):
 
 def record_palettes():
     u"""{запись графики: палитры +$4C её миссий, нулевая и те, на которые
-    сценарий этапа меняет палитру по ходу (`LoadStagePalette`)}."""
+    сценарий этапа меняет палитру по ходу (`stageevents.palette`)}."""
     import stageevents as se
 
     out = collections.defaultdict(lambda: {0})
     for _c, _m, r in missions():
         out[r[0x2A]].add(r[0x4C])
-        timers, ticks, _later = se.stage_events(r[3], lambda a: {"pass": "place"})
+        timers, ticks, _later = se.stage_events(r[3], lambda a: {"pass": "place"}, r[0x2A], r[0x4C])
         ops = [o for t in timers for k in ("start", "fire") for o in t.get(k, [])]
         ops += [o for t in ticks for o in t["ops"]]
         out[r[0x2A]].update(o["to"] for o in ops if o["pass"] == "palette")

@@ -28,21 +28,33 @@ u"""Покадровые сценарии этапов как данные ре�
 
 Извержение `TickLavaEruption` (dyna #142), яд `StagePoisonTick` (dyna
 #188), пожары под юнитами этапов 12, 17 и 223 и прыжок часов этапа 38
-выгружаются операциями `lava_down`, `lava_wide`, `eruption`, `poison`,
-`stun_all`, `drain_all`, `burn_unit`, `set_clock`.
+выгружаются операциями `lava_down`, `lava_wide`, `poison`, `stun_all`,
+`drain_all`, `burn_unit`, `set_clock`.
 
-Смена палитры местности — `LoadStagePalette` `$00DAB0` с номером в `d0` и
-`LoadStagePalette10` `$00DAA0` (этапы 6, 28, 31, 38, 131) — операция
-`palette`, превращение стегозавров игрока 2 на этапе 38 (`st $FFE0D5`,
-dyna #193) — операция `morph`. Палитры 2 и 1 этапа 12 (`$02D4FE`,
-`$02D51C`) не выгружаются: они ждут, пока `StageEventTimer` дойдёт до
-нуля, а на этом этапе его никто не взводит.
+Превращение стегозавров игрока 2 на этапе 38 (`st $FFE0D5`, dyna #193) —
+операция `morph`.
+
+**Сцены** (dyna #238) — операция `scene` с видом: что этап показывает и чем
+звучит, пока мир стоит. На мир сцена не влияет. Кадры сцен — трасса,
+`tools/dynatrace.py` и `tools/stagefx.py`.
+
+**Палитра местности** — операция `palette`: номер в записи графики, кадры
+перехода `frames` и сколько кадров от начала сцены он ждёт, `wait`. Её
+меняют не только `LoadStagePalette` `$00DAB0` и `LoadStagePalette10`
+`$00DAA0`, но и сами сцены, и тоже насовсем: рябь (7), пурга (5), яд (9),
+метеорит (8), `FadePaletteSlow` (7), `FadePaletteRow3` (2, этап 17),
+`SetupFadeToPalette60` (3, этап 6). `DarkenPalette` `$00E198` вычитает два из
+каждой составляющей — это номер `DARK` + своя палитра миссии. Палитры 2 и 1
+этапа 12 (`$02D4FE`, `$02D51C`) не выгружаются: они ждут, пока
+`StageEventTimer` дойдёт до нуля, а на этом этапе его никто не взводит.
+
+**Огромный метеорит** (dyna #241) — `StageSoundLoopTick` `$02F7BC`, этапы 13,
+19, 32, 119, 130: один раз за миссию `RefreshScreenKeepFlags` `$00DC1C`
+ведёт прицел к клетке (17, 17), и сцена `EventAnimBig` по ходу зовёт
+`WalkUnitsOffInArea` и `StageTickByChapter` `$02F802` — карта переделана.
 
 Не выгружается (у каждого своя задача ремейка): марш ﾒｶﾞｻﾞｳﾙｽ (#209),
-подсказки уроков (#68), а также камера и текст. `StageSoundLoopTick`
-`$02F7BC` звука сам не заводит: по таймеру он зовёт `RefreshScreenKeepFlags`,
-то есть анимацию `EventAnimBig` со своими звуками (перепись —
-`tools/soundsites.py`).
+подсказки уроков (#68), а также камера и текст.
 """
 import collections
 import os
@@ -69,14 +81,32 @@ PASS_OF = {SPREAD_RANDOM: "spread_random", CONVERT_INNER: "convert_inner",
 
 PLAY_SOUND = 0x00DFEE             # смена музыки, номер table_music в d0
 LOAD_PALETTE, LOAD_PALETTE_10 = 0x00DAB0, 0x00DAA0
+FADE_PALETTE_SLOW = 0x00D572
+GREAT_METEOR = 0x02F7BC           # StageSoundLoopTick
 
-# оформление: камера, тряска, перерисовка
+# Сцены: процедура -> вид. По процедуре сверяются вызовы в телах.
+SCENES = {0x00D8F4: "spread", 0x00D946: "ripple", 0x00D4A2: "snow",
+          0x00D5B4: "blizzard", 0x00E1EE: "rain", 0x00E036: "shudder",
+          0x00E10C: "shake", 0x00DAF6: "eruption", 0x00D6F6: "poison",
+          0x00DC1C: "meteor"}
+
+# Переходы палитры: процедура -> (номер, ждёт кадров от начала сцены,
+# кадров идёт) — трасса, export/stagefx/stagefx.json: ряд 3 CRAM. Сцены с
+# распаковкой считаются с первого кадра узора (62 у пурги, 61 у яда).
+DARK = 16                         # своя палитра миссии, темнее на два
+PALETTE_FRAMES = 63               # MorphPaletteOneStep у LoadStagePalette
+PALETTES = {0x00D946: (7, 28, PALETTE_FRAMES), 0x00D5B4: (5, 166, 98),
+            0x00D6F6: (9, 80, 98), 0x00E198: (DARK, 0, 28),
+            0x00D572: (7, 0, 56), 0x00DE46: (2, 0, 70),
+            0x00DC1C: (8, 0, 63)}
+
+# оформление: камера и перерисовка; тряску и переходы палитры особых этапов
+# выгружает их разбор
 COSMETIC = {0x016192, 0x00E10C, 0x00E036,
-            0x00E0CC, 0x0218BE, 0x0158A0, 0x00E328, 0x00E356, 0x00D572}
+            0x00E0CC, 0x0218BE, 0x0158A0, 0x00E328, 0x00E356}
 
 # тела, которые ремейк не исполняет, и где они будут сделаны
-LATER = {0x02F7BC: None,                          # EventAnimBig по таймеру
-         0x01F570: u"марш ﾒｶﾞｻﾞｳﾙｽ (#209)",
+LATER = {0x01F570: u"марш ﾒｶﾞｻﾞｳﾙｽ (#209)",
          0x02F12C: u"шаг ﾒｶﾞｻﾞｳﾙｽ по воротам (#209)",
          0x02EB8C: None}                          # подсказка урока (#68)
 GOAL_BODIES = {0x02EAF6, 0x02EB50, 0x02EB16}      # цели, их пишет exportmissions
@@ -145,6 +175,26 @@ def neighbours(a4, a5, byte):
     return op("spread_neighbours", **{"except": mask_types(exc), "to": to})
 
 
+def palette(no, wait=0, frames=PALETTE_FRAMES):
+    u"""Переход палитры местности: ждёт `wait` кадров и идёт `frames`."""
+    d = op("palette", to=no)
+    if wait:
+        d["wait"] = wait
+    d["frames"] = frames
+    return d
+
+
+def palette_of(proc):
+    return palette(*PALETTES[proc])
+
+
+def scene(at, proc):
+    u"""Сцена процедурой `proc`: по адресу `at` лежит адрес её `jsr`."""
+    assert u16(at - 2) == 0x4EB9 and u32(at) == proc, hex(at)
+    out = [op("scene", scene=SCENES[proc])] if proc in SCENES else []
+    return out + ([palette_of(proc)] if proc in PALETTES else [])
+
+
 def stop_fishing():
     # `st $FFE11F` — его читает только RuleGrazeTile53 ﾌﾟﾃﾗ
     assert u16(0x02F204) == 0x50F9 and u32(0x02F206) == 0xFFE11F
@@ -156,14 +206,14 @@ def eruption():
     `LavaFlowDown` — жерла (тип 20) льют лаву на три клетки под собой; раз в
     период `LavaFlowWide` — лава (тип 11) идёт на клетку ниже и, с броском
     меньше `$20`, на две по бокам от той."""
-    assert u32(0x02F59C) == 0x00DAF6 and u32(0x02F5A8) == 0x02130A
+    assert u32(0x02F5A8) == 0x02130A
     assert u32(0x02F57A) == 0x0213D2
     for at in (0x02130A, 0x0213D2):
         assert imm(at + 10, 0x343C, 2) == 0x0B      # чем красит
         assert imm(at + 14, 0x283C, 4) == 0x07E7FFFF
     assert [a for a in range(0x02147A, 0x0214C8, 2)
             if u32(a) == 0x0C000020] == [0x021484, 0x0214B4]
-    return ([op("eruption"), op("lava_down")], [op("lava_wide")], True)
+    return (scene(0x02F59C, 0x00DAF6) + [op("lava_down")], [op("lava_wide")], True)
 
 
 def poison():
@@ -172,36 +222,82 @@ def poison():
     раз в период `HpDamageOne` по ним же."""
     assert u32(0x02F70A) == 0x01F91E and u32(0x02F73E) == 0x01C6B8
     assert u16(0x02F72A) == 0x50F9 and u32(0x02F72C) == 0xFFE0C5
-    assert u32(0x02F732) == 0x00D6F6
-    return ([op("poison"), op("stun_all")], [op("drain_all")], True)
+    return (scene(0x02F732, 0x00D6F6) + [op("poison"), op("stun_all")],
+            [op("drain_all")], True)
+
+
+def great_meteor(d7):
+    u"""`StageSoundLoopTick` `$02F7BC` (dyna #241): на первом тике после `d7`
+    сцена и `WalkUnitsOffInArea` `$02422E`, а когда экран белый —
+    `StageTickByChapter` `$02F802`. От начала сцены до первого 7 кадров, до
+    второго 213 (трасса), кадр — полтика. Счётчик дальше крутится вхолостую,
+    поэтому это два события на тиках, а не таймер."""
+    assert u32(0x02F7F8) == 0x00DC1C and imm(0x02F7EE, 0x33FC, 2) == 0xFF
+    assert u32(0x051522) == 0x02422E and u32(0x051960) == 0x02F802
+    assert imm(0x00DC4A, 0x203C, 4) == 0x00110011
+    at = [[0x11, 0x11]]
+    return (d7 + 1, [op("scene", scene="meteor", cells=at), op("walk_off", cells=at)],
+            d7 + 1 + 213 // 2, at)
+
+
+def great_meteor_ground(record, at):
+    u"""`StageTickByChapter`: у записей графики 6…8 своя последняя пара типов."""
+    assert u16(0x02F818) == 0x0C00 and u16(0x02F820) == 0x0C00
+    low, high = u16(0x02F81A), u16(0x02F822)
+    assert (low, high) == (6, 8)
+    base = 0x02F8B8 - 0x02F830 if low <= record <= high else 0
+    ops, mask = [], None
+    for a in range(0x02F830, 0x02F880, 2):              # проходы подряд, d4 общий
+        if u16(a + base) == D4_L:
+            mask = u32(a + base + 2)
+        elif u16(a + base) == D5_W:
+            to = u16(a + base + 2)
+        elif u32(a + base) == SPREAD_RANDOM and u16(a + base - 2) == 0x4EB9:
+            ops.append(op("spread_random", **{"from": mask_types(mask), "to": to}))
+    assert len(ops) == 9
+    reshape = op("reshape", cells=at)
+    for m, t, call in ((0x02F882, 0x02F888, 0x02F88E), (0x02F898, 0x02F89E, 0x02F8A4)):
+        assert u32(call + base) == CONVERT_INNER
+        ops += [masked("convert_inner", m + base, t + base), reshape]
+    return ops + [palette_of(0x00DC1C)]
 
 
 def body_templates():
     u"""Общее тело -> (start, fire, rearm). Числа читаются из самих тел."""
-    wide = [neighbours(0x020EE4, 0x020EEA, True), stop_fishing()]
+    wide = scene(0x02F1EE, 0x00D8F4) + [neighbours(0x020EE4, 0x020EEA, True), stop_fishing()]
+    type8 = scene(0x02F42E, 0x00D8F4) + [masked("spread_random", 0x02F432, 0x02F438)]
+    quake = scene(0x02F794, 0x00E10C) + [neighbours(0x02F788, 0x02F78E, False)]
+    assert u32(0x02F4C0) == 0x00E0CC                 # StopScreenShudder
     rnd_type = weighted(0x02F324, 0x02F32A, 0x02F334, 0x02F33C, 0x02F340, 0x02F34C)
     rnd_89 = weighted(0x02F3A8, 0x02F3AE, 0x02F3B8, 0x02F3C0, 0x02F3C4, 0x02F3D0)
     assert u16(0x02F4EC) == 0x7801                   # moveq #1,d4
-    wave = [op("spread_random", **{"from": [0], "to": imm(0x02F4EE, D5_W, 2)})] * 2
+    wave = scene(0x02F4E8, 0x00E1EE)
+    wave += [op("spread_random", **{"from": [0], "to": imm(0x02F4EE, D5_W, 2)})] * 2
     wave += [masked("spread_random", 0x02F4FE, 0x02F504)] * 2
     wave += [masked("spread_random", 0x02F514, 0x02F51A)] * 2
     return {
         0x02F1D2: (wide, wide, True),                        # SpreadWide, режим B
         0x02F222: ([], [exact("seed_one", 0x02F23C, 0x02F240)], True),
         0x02F26C: ([], [masked("spread_random", 0x02F286, 0x02F28C)], True),
-        0x02F2B8: ([], [masked("spread_random", 0x02F2D8, 0x02F2DE)], True),
-        0x02F30A: ([masked("convert_inner", 0x02F372, 0x02F378)], [rnd_type], True),
-        0x02F38E: ([masked("convert_all", 0x02F3F6, 0x02F3FC)], [rnd_89], True),
-        0x02F412: ([masked("spread_random", 0x02F432, 0x02F438)],
-                   [masked("spread_random", 0x02F432, 0x02F438)], True),
-        0x02F46C: ([masked("convert_inner", 0x02F4A2, 0x02F4A8)], [], True),
-        0x02F4CC: ([], wave, True),
-        0x02F5B2: ([], [masked("convert_inner", 0x02F5D2, 0x02F5D8)], True),
-        0x02F604: ([], [masked("convert_all", 0x02F624, 0x02F62A)], True),
-        0x02F656: ([masked("convert_inner", 0x02F686, 0x02F68C)], [], False),
-        0x02F6A2: ([masked("convert_all", 0x02F6D2, 0x02F6D8)], [], False),
-        0x02F76E: ([neighbours(0x02F788, 0x02F78E, False)],
-                   [neighbours(0x02F788, 0x02F78E, False)], True),
+        0x02F2B8: ([], scene(0x02F2D4, 0x00D4A2)
+                   + [masked("spread_random", 0x02F2D8, 0x02F2DE)], True),
+        0x02F30A: (scene(0x02F36E, 0x00D946)
+                   + [masked("convert_inner", 0x02F372, 0x02F378)], [rnd_type], True),
+        0x02F38E: (scene(0x02F3F2, 0x00D946)
+                   + [masked("convert_all", 0x02F3F6, 0x02F3FC)], [rnd_89], True),
+        0x02F412: (type8, type8, True),
+        0x02F46C: (scene(0x02F49E, 0x00E036)
+                   + [masked("convert_inner", 0x02F4A2, 0x02F4A8)], [], True),
+        0x02F4CC: (scene(0x02F54E, 0x00E198), wave, True),
+        0x02F5B2: ([], scene(0x02F5CE, 0x00D5B4)
+                   + [masked("convert_inner", 0x02F5D2, 0x02F5D8)], True),
+        0x02F604: ([], scene(0x02F620, 0x00D5B4)
+                   + [masked("convert_all", 0x02F624, 0x02F62A)], True),
+        0x02F656: (scene(0x02F682, 0x00D5B4)
+                   + [masked("convert_inner", 0x02F686, 0x02F68C)], [], False),
+        0x02F6A2: (scene(0x02F6CE, 0x00D5B4)
+                   + [masked("convert_all", 0x02F6D2, 0x02F6D8)], [], False),
+        0x02F76E: (quake, quake, True),
         0x02F55E: eruption(),
         0x02F6EE: poison(),
     }
@@ -351,7 +447,7 @@ def special_6(place):
     assert imm(0x02DAFE, 0x2E3C, 4) == 9000
     assert imm(0x02DB32, 0x33FC, 2) == 0xFF and imm(0x02DB1A, 0x33FC, 2) == 0xFF
     mask = imm(0x02DB40, D4_L, 4)
-    ops = []
+    ops = scene(0x02DB3C, 0x00E10C)
     for a in (0x02DB46, 0x02DB50, 0x02DB5A, 0x02DB64, 0x02DB6E):
         ops.append(op("spread_random", **{"from": mask_types(mask),
                                           "to": imm(a, D5_W, 2)}))
@@ -365,8 +461,17 @@ def special_6(place):
     ops.append(op("paint_cells", cells=cells, to=imm(0x02DB78, D5_W, 2)))
     ops.append(place(data))
     assert u16(0x02DB90) == 0x7000 and u32(0x02DB94) == LOAD_PALETTE
-    ops.append(op("palette", to=0))
-    return [timer(9000, 0xFF, ops, [])], []
+    ops.append(palette(0))
+    # `SetupFadeToPalette60` на тике 5400 готовит переход к палитре 3, а
+    # `StepFadeAndUploadRow3` делает по шагу на тиках, кратных 256, от
+    # $1CFF до $2301: семь шагов, первый на $1D00.
+    assert u32(0x02DAB4) == 0x00E328 and u32(0x02DAD8) == 0x00E356
+    assert imm(0x00E346, 0x45EA, 2) == 3 * 32
+    low, high = imm(0x02DAB8, 0x0C87, 4), imm(0x02DAC2, 0x0C87, 4)
+    steps = [t for t in range(low, high + 1) if not t & 0xFF]
+    assert len(steps) == 7
+    return [timer(9000, 0xFF, ops, [])], [tick_event(
+        steps[0], [palette(3, frames=2 * (steps[-1] - steps[0]))])]
 
 
 def special_31(place):
@@ -385,14 +490,16 @@ def special_31(place):
     assert u32(0x02DCA6) == REPAINT_LAST and u32(0x02DCAC) == REPAINT_LAST
     d6b, d7b = imm(0x02DCCC, 0x3C3C, 2), imm(0x02DCD0, 0x3E3C, 2)
     wide = neighbours(0x02DCEA, 0x02DCF0, False)
+    shake = scene(0x02DCF6, 0x00E10C)
+    assert shake == scene(0x02DD3A, 0x00E10C)
     assert u32(0x02DCFC) == SPREAD_NEIGHBOURS
     conv = masked("convert_all", 0x02DD28, 0x02DD2E)
     assert u32(0x02DD34) == CONVERT_ALL
     assert u32(0x02DD20) == LOAD_PALETTE and u32(0x02DC38) == LOAD_PALETTE
-    dark = op("palette", to=imm(0x02DD1A, 0x303C, 2))
-    light = op("palette", to=imm(0x02DC32, 0x303C, 2))
+    dark = palette(imm(0x02DD1A, 0x303C, 2))
+    light = palette(imm(0x02DC32, 0x303C, 2))
     timers = [timer(d7a, d6a, [], [rep, rep], arm=d6a - 1, below=8000),
-              timer(d7b, d6b, [dark, conv], [wide], above=8000)]
+              timer(d7b, d6b, [dark, conv] + shake, shake + [wide], above=8000)]
     return timers, [tick_event(8000, [op("reset_timer")]),
                     tick_event(imm(0x02DC24, 0x0C87, 4), [light])]
 
@@ -409,8 +516,8 @@ def special_33(place, base):
     assert u32(0x02D9AC) == CONVERT_INNER
     when = collections.OrderedDict([("team_id", 1), ("unit_type", 3),
                                     ("at_least", least)])
-    return base[0], base[1] + [tick_event(0, [conv], every=0x400, when=when,
-                                          once=True)]
+    return base[0], base[1] + [tick_event(0, scene(0x02D99C, 0x00E036) + [conv],
+                                          every=0x400, when=when, once=True)]
 
 
 def burn(spared=()):
@@ -451,7 +558,19 @@ def special_fire(st):
     assert u32(0x02D618) == 0x01E4C6 and 0x02D61E + s16(0x02D61E) == 0x02FA6E
     body = timer(imm(0x02D612, 0x3E3C, 2), imm(0x02D60E, 0x3C3C, 2),
                  [burn()], [burn()])
-    return [body], [first]
+    return [body], [first] + shakes_17()
+
+
+def shakes_17():
+    u"""`StageShakeAtTick708` `$02F93C`, этап 17: `ShakeScreen` на тиках 1800,
+    4200 и 6000, на 3600 `FadePaletteRow3` — палитра 2. Скорость плитки лавы
+    (`SetStageAnimByte0`), режимы `RunSceneMode` и замедление `$FFE0C6` не
+    выгружаются."""
+    out = []
+    for a, at in ((0x02F946, 0x02F956), (0x02F9A8, 0x02F9B4), (0x02F9FA, 0x02FA06)):
+        out.append(tick_event(imm(a, 0x0C80, 4), scene(at, 0x00E10C)))
+    out.insert(1, tick_event(imm(0x02F994, 0x0C80, 4), scene(0x02F9A0, 0x00DE46)))
+    return out
 
 
 def special_38():
@@ -472,14 +591,14 @@ def special_38():
     return [tick_event(0, [op("set_clock", to=12600)], every=1, below=12600,
                        when=when),
             tick_event(12600, [op("morph"),
-                               op("palette", to=imm(0x02D7FA, 0x303C, 2))])]
+                               palette(imm(0x02D7FA, 0x303C, 2))])]
 
 
 def special_117_extra(ins):
     u"""Этап 117, тик 12600: `ConvertTerrainInner` 19 -> 8."""
     conv = masked("convert_inner", 0x02E4AE, 0x02E4B4)
     assert u32(0x02E4BA) == CONVERT_INNER
-    return conv
+    return scene(0x02E4AA, 0x00E036) + [conv]
 
 
 def music_block(a):
@@ -500,8 +619,19 @@ def music_block(a):
 MUSIC_EXTRA = {17: [0x02D5EC], 132: [0x02E72C]}
 
 
-def stage_events(st, place):
-    u"""(таймеры, события на тике, отложенное) этапа st.
+def stage_events(st, place, record=0, own=0):
+    u"""(таймеры, события на тике, отложенное) этапа st; `record` — запись
+    графики миссии (`+$2A`), `own` — её палитра (`+$4C`)."""
+    timers, ticks, later = raw_events(st, place, record)
+    for o in [o for t in timers for k in ("start", "fire") for o in t[k]] \
+            + [o for t in ticks for o in t["ops"]]:
+        if o["pass"] == "palette" and o["to"] == DARK:
+            o["to"] = DARK + own
+    return timers, ticks, later
+
+
+def raw_events(st, place, record):
+    u"""(таймеры, события на тике, отложенное), палитра `DARK` — без своей.
 
     `place(адрес)` переводит расстановку в операцию `place` — её пишет
     exportmissions, потому что юниты выгружаются по его правилам."""
@@ -549,6 +679,17 @@ def stage_events(st, place):
             assert len(blk) == 1, (st, hex(x.a))
             ticks.append(tick_event(blk[0][0], [op("music", music=ins[i - 1].arg & 0xFF)]))
             handled.add(x.a)
+        elif t == GREAT_METEOR:
+            assert ins[i - 1].op in (0x3E3C, 0x2E3C), (st, hex(x.a))
+            begin, ops, fall, at = great_meteor(ins[i - 1].arg)
+            ticks.append(tick_event(begin, ops))
+            ticks.append(tick_event(fall, great_meteor_ground(record, at)))
+            handled.add(x.a)
+        elif t == FADE_PALETTE_SLOW:
+            blk = [b for b in blocks if b[1] <= x.a < b[2]]
+            assert len(blk) == 1, (st, hex(x.a))
+            ticks.append(tick_event(blk[0][0], [palette_of(t)]))
+            handled.add(x.a)
         elif t in (LOAD_PALETTE, LOAD_PALETTE_10):
             if st in (6, 31, 38):
                 continue
@@ -556,7 +697,7 @@ def stage_events(st, place):
             assert len(blk) == 1, (st, hex(x.a))
             assert t == LOAD_PALETTE_10 or ins[i - 1].op == 0x303C, (st, hex(x.a))
             no = 10 if t == LOAD_PALETTE_10 else ins[i - 1].arg
-            ticks.append(tick_event(blk[0][0], [op("palette", to=no)]))
+            ticks.append(tick_event(blk[0][0], [palette(no)]))
             handled.add(x.a)
         elif t == LOAD_PLACEMENT:
             blk = [b for b in blocks if b[1] <= x.a < b[2]]
@@ -588,12 +729,12 @@ def stage_events(st, place):
     elif st == 117:
         blk = [b for b in blocks if b[0] == 12600]
         assert len(blk) == 1
-        ticks.insert(0, tick_event(12600, [special_117_extra(ins)]))
+        ticks.insert(0, tick_event(12600, special_117_extra(ins)))
     elif st == 38:
         ticks[:0] = special_38()
     return timers, ticks, later
 
 
 def all_stages(place):
-    return {st: stage_events(st, place) for st in range(256)
+    return {st: raw_events(st, place, 0) for st in range(256)
             if entry(st) != 0x02E8FA}

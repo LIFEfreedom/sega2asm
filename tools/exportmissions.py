@@ -478,7 +478,7 @@ def map_unit(x, y, d, typ, pose, skipped):
             "x": x, "y": y, "facing": d, "pose": POSES.get(pose, "walk")}
 
 
-def stage_events(st, skipped):
+def stage_events(st, skipped, record, own):
     u"""Сценарий этапа st как `map.events` (или None) и что из него отложено.
 
     Подкрепление — операция `place`: юниты выводятся по тику, клетку типов
@@ -491,7 +491,7 @@ def stage_events(st, skipped):
         assert units and all(u["team_id"] == 0 for u in units), (st, hex(a))
         return collections.OrderedDict([("pass", "place"), ("units", units)])
 
-    timers, ticks, later = se.stage_events(st, place)
+    timers, ticks, later = se.stage_events(st, place, record, own)
     if not timers and not ticks:
         return None, later
     ev = collections.OrderedDict()
@@ -555,7 +555,7 @@ def export_mission(c, m, r, recs, skipped):
                      if 1 <= unit_type(t)[1] <= 6})
 
     win1, lose1, later = goals(st)
-    events, events_later = stage_events(st, skipped)
+    events, events_later = stage_events(st, skipped, r[0x2A], r[0x4C])
     players = []
     for team, money, avail, wth, roster in (
             (1, bcd(r[0x34:0x38]), avail1, weathers1, roster1),
@@ -625,9 +625,13 @@ def events_summary(ev):
             k = o["pass"]
             if k == "place":
                 out.append(u"подкрепление %d" % len(o["units"]))
-            elif k in ("stop_fishing", "reset_timer", "eruption", "lava_down",
-                       "lava_wide", "poison", "stun_all", "drain_all", "morph"):
+            elif k in ("stop_fishing", "reset_timer", "lava_down", "lava_wide",
+                       "poison", "stun_all", "drain_all", "morph"):
                 out.append(k)
+            elif k == "scene":
+                out.append(u"сцена %s" % o["scene"])
+            elif k in ("walk_off", "reshape"):
+                out.append(u"%s у (%d, %d)" % ((k,) + tuple(o["cells"][0])))
             elif k == "burn_unit":
                 out.append(u"пожар под юнитом игрока 1")
             elif k == "set_clock":

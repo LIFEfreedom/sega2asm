@@ -1958,8 +1958,9 @@ BuildResultPicture              = $00D3C2   ; обнулить 512 байт по
                              ; 4x4x8x4 по данным с шагом $183. Зовут из ветви экрана итога
 StompShake                      = $00D45E   ; звук $93 и 30 кадров, в которых камера мотается на ±2 по горизонтали.
                              ; Зовут из TickSpecies18March — это поступь составного зверя
-ShowSpreadEventIcon             = $00D4A2   ; распаковать $012E36 в GameState и выложить блок 4x4 плитки в VRAM $5E80.
-                             ; Зовут из StageSpreadTerrainTick перед самим расползанием
+ShowSpreadEventIcon             = $00D4A2   ; снегопад во весь экран, не значок: блок 4x4 плитки из $012E36
+                             ; выложен в VRAM $5E80 и замощает плоскость, четыре картинки по
+                             ; 10 кадров. Зовут из StageSpreadTerrainTick перед расползанием
 FadePaletteSlow                = $00D572   ; плавный переход палитры: SplitPaletteNibbles в рабочий
                              ; буфер, потом семь шагов ApplyPaletteFadeStep через восемь
                              ; кадров каждый — около 56 кадров
@@ -1968,7 +1969,9 @@ RunAnimatedBackdrop            = $00D5B4   ; анимированный фон: 
                              ; семью шагами ApplyPaletteFadeStep через каждые семь кадров,
                              ; а сами тайлы перезаливаются в VRAM $5E80 тремя кадрами по
                              ; кругу. Всего $8C проходов по два кадра
-ShowPoisonEventIcon             = $00D6F6   ; то же с графикой $013096; зовут, когда взводится PoisonTerrainFlag
+ShowPoisonEventIcon             = $00D6F6   ; туман во весь экран: то же с графикой $013096, строки плывут по
+                             ; синусу, местность насовсем уходит в палитру 9; зовут, когда
+                             ; взводится PoisonTerrainFlag
 RunEventAnimation60             = $00D8F4   ; звук $AA с обратным вызовом, потом 60 кадров крутится обработчик из
                              ; $FF04B6+$2, и кадровый крюк $FF0064 снимается
 PlayWaveTransition             = $00D946   ; полноэкранный переход волной: залить всю таблицу HSCROLL
@@ -1984,7 +1987,8 @@ LoadStagePalette               = $00DAB0   ; палитра этапа номе�
 EruptionFlashAndShake           = $00DAF6   ; извержение: палитра заливается красным ($000E во все 16 слов), звук $96,
                              ; потом 80 кадров камера дёргается на ±2 по обеим осям
                              ; (SetCameraAndRefresh), через кадр зовётся обработчик из $FF04B6
-RefreshScreenKeepFlags          = $00DC1C   ; перерисовать экран, сохранив и вернув байт флагов $251B
+RefreshScreenKeepFlags          = $00DC1C   ; сцена огромного метеорита, EventAnimBig: прицел на клетку (17, 17),
+                             ; байт флагов $251B сохранён и возвращён
 RunSceneMode                    = $00DC98   ; ветвление по байту $FF5A4E: 0 — $00DCC0, 1 — $00DD86,
                              ; 2 — FadePaletteRow3, 3 — $00DE1E
 FadePaletteRow3                 = $00DE46   ; семь шагов StepPaletteBlend по 10 кадров: ряд 3 уходит в VRAM трапом
@@ -3505,9 +3509,13 @@ StagePoisonTick                 = $02F6EE   ; HpDamageOne каждому юни�
                              ; взводится PoisonTerrainFlag и показывается ShowPoisonEventIcon
 SetSpreadingTerrainWide        = $02F74E   ; маска $40184000: те же плюс тип 30
 StageQuakeSpreadTick            = $02F76E   ; ShakeScreen и SpreadTypeMapWide маской $B8004000 в тип $1E
-StageSoundLoopTick             = $02F7BC   ; сценарный таймер без превращений: перезаряжается в $FF и на
-                             ; первом срабатывании заводит SoundLoop_00DC1C
-StageTickByChapter              = $02F802   ; ветвление по байту +$2A главного состояния: до 6, 6…7 и дальше
+StageSoundLoopTick             = $02F7BC   ; огромный метеорит, раз за миссию: на первом тике после d7 сцена
+                             ; RefreshScreenKeepFlags. Она сама меняет карту - WalkUnitsOffInArea
+                             ; на кадре 7 и StageTickByChapter на кадре 213; таймер дальше
+                             ; перезаряжается в $FF вхолостую
+StageTickByChapter              = $02F802   ; что огромный метеорит делает с картой: проходы по местности и
+                             ; QuakeReshapeArea дважды. Ветвление по записи графики +$2A: у 6…8
+                             ; последний проход 25 в 26, у прочих 24 в 25
 SpreadSeveralTerrainTypes       = $02F8B4   ; несколько SpreadTerrainRandom подряд: маска $3FF в типы $12, $11
                              ; и $0C, маска $400 в тип $0A
 StageShakeAtTick708             = $02F93C   ; на тике $708 ShakeScreen с силой 6 и SetStageAnimByte0
